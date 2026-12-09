@@ -1,3 +1,6 @@
+# Copyright 2026 NVIDIA Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -159,9 +162,6 @@ ENV/
 env.bak/
 venv.bak/
 
-# Conda environments
-conda-meta/
-
 # Spyder project settings
 .spyderproject
 .spyproject
@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+.cache/
+__pycache__/
+.ipynb_checkpoints/
+runs/
+data/
+logs/
+profile/
+INTERNAL.md
+benchmarks.csv

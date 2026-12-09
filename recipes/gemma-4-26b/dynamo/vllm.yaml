@@ -1,0 +1,84 @@
+# Plain `vllm serve` on the node's eight GPUs, eight TP=1 pods behind one Service, with the same BF16 weights:
+# the baseline for disagg-kernels.yaml, on the same image (so the same vLLM). MTP is commented out.
+# Separate pods, not --data-parallel-size 8: for MoE models vLLM couples DP ranks through the expert layers,
+# and vLLM 0.31 crashes doing that for Gemma 4 26B (assert dp_metadata is not None).
+apiVersion: v1
+kind: Service
+metadata:
+  name: gemma-26b-vllm
+spec:
+  selector:
+    app: gemma-26b-vllm
+  ports:
+    - port: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gemma-26b-vllm
+spec:
+  replicas: 8
+  selector:
+    matchLabels:
+      app: gemma-26b-vllm
+  template:
+    metadata:
+      labels:
+        app: gemma-26b-vllm
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: exp-blr-dgxh200-01
+      # /sadata/nikkothari is only readable by uid 2572
+      securityContext:
+        runAsUser: 2572
+        runAsGroup: 2572
+      containers:
+        - name: main
+          image: nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.6.1
+          # No prefix caching: benchmarks replay the same payloads at every concurrency.
+          # FLASH_ATTN: FA4 handles Gemma 4's image mask; by default vLLM runs photo prompts on slower Triton attention.
+          command:
+            - /bin/sh
+            - -c
+          # MTP is off. To turn it on, uncomment the last line of the command (--speculative-config).
+          args:
+            - |
+              exec vllm serve /sadata/nikkothari/cache/hf/hub/models--google--gemma-4-26B-A4B-it/snapshots/4d7ae4984b7db7de8f8457170b3f1a419ee76d52 \
+                --served-model-name gemma4-26b-it \
+                --port 8000 \
+                --tensor-parallel-size 1 \
+                --no-enable-prefix-caching \
+                --attention-backend FLASH_ATTN \
+                # --speculative-config '{"model": "/sadata/nikkothari/cache/hf/hub/models--google--gemma-4-26B-A4B-it-assistant/snapshots/6e5aaaf4c42b98394530b8fda2e95cadd65c151c", "num_speculative_tokens": 3}'
+          env:
+            # vLLM keeps its compile cache in $HOME/.cache/vllm; delete it to measure a first start
+            - name: HOME
+              value: /sadata/nikkothari/serve-ops/.cache/home
+            # uid 2572 has no user entry in the image, and torch needs a username
+            - name: USER
+              value: nikkothari
+            - name: HF_HUB_OFFLINE
+              value: "1"
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 1
+            timeoutSeconds: 1
+          volumeMounts:
+            - name: sadata
+              mountPath: /sadata/nikkothari
+            # The engine processes talk through /dev/shm, which is only 64 MiB by default
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: sadata
+          persistentVolumeClaim:
+            claimName: req-731-nikkothari-sadata-pvc
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi

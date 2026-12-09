@@ -1,0 +1,73 @@
+# Plain `vllm serve` on the node's eight GPUs, eight TP=1 replicas behind one endpoint, with the same FP8 weights:
+# the baseline for disagg.yaml, on the same image (so the same vLLM). MTP is commented out, as in disagg.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gemma-vllm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gemma-vllm
+  template:
+    metadata:
+      labels:
+        app: gemma-vllm
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: exp-blr-dgxh200-01
+      # /sadata/nikkothari is only readable by uid 2572
+      securityContext:
+        runAsUser: 2572
+        runAsGroup: 2572
+      containers:
+        - name: main
+          image: nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.6.1
+          # No prefix caching: benchmarks replay the same payloads at every concurrency.
+          # FLASH_ATTN: FA4 handles Gemma 4's image mask; by default vLLM runs photo prompts on slower Triton attention.
+          command:
+            - /bin/sh
+            - -c
+          # MTP is off. To turn it on, uncomment the last line of the command (--speculative-config).
+          args:
+            - |
+              exec vllm serve /sadata/nikkothari/cache/hf/hub/models--RedHatAI--gemma-4-31B-it-FP8-dynamic/snapshots/260f2143947c491ee6c2885706df5564d80473b7 \
+                --served-model-name gemma4-31b-it \
+                --port 8000 \
+                --data-parallel-size 8 \
+                --tensor-parallel-size 1 \
+                --no-enable-prefix-caching \
+                --attention-backend FLASH_ATTN \
+                # --speculative-config '{"model": "/sadata/nikkothari/cache/hf/hub/models--google--gemma-4-31B-it-assistant/snapshots/627c5ec1458b9086b841a91e0512fd31fd2fbbf1", "num_speculative_tokens": 3}'
+          env:
+            # vLLM keeps its compile cache in $HOME/.cache/vllm; delete it to measure a first start
+            - name: HOME
+              value: /sadata/nikkothari/serve-ops/.cache/home
+            # uid 2572 has no user entry in the image, and torch needs a username
+            - name: USER
+              value: nikkothari
+            - name: HF_HUB_OFFLINE
+              value: "1"
+          resources:
+            limits:
+              nvidia.com/gpu: 8
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 1
+            timeoutSeconds: 1
+          volumeMounts:
+            - name: sadata
+              mountPath: /sadata/nikkothari
+            # The engine processes talk through /dev/shm, which is only 64 MiB by default
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: sadata
+          persistentVolumeClaim:
+            claimName: req-731-nikkothari-sadata-pvc
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi
