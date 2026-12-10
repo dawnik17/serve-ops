@@ -1,5 +1,3 @@
-# Plain `vllm serve` on the node's eight GPUs, eight TP=1 pods behind one Service, with the same BF16 weights:
-# the baseline for disagg-kernels.yaml, on the same image (so the same vLLM). MTP is commented out.
 # Separate pods, not --data-parallel-size 8: for MoE models vLLM couples DP ranks through the expert layers,
 # and vLLM 0.31 crashes doing that for Gemma 4 26B (assert dp_metadata is not None).
 apiVersion: v1

@@ -1,7 +1,5 @@
 # Copyright 2026 NVIDIA Corporation
 # SPDX-License-Identifier: Apache-2.0
-"""What the text and multimodal payloads share: the request, the token budget and the files."""
-
 import json
 from pathlib import Path
 
@@ -69,7 +67,7 @@ def save(requests, name, args):
         if api == "completion":
             fields = {**fields, "max_tokens": args.output_tokens}
             api += f"-{args.output_tokens}out"
-            
+
         out = args.out / f"{name}-{api}.jsonl"
         with out.open("w") as f:
             f.writelines(json.dumps({**r, **fields}) + "\n" for r in requests)

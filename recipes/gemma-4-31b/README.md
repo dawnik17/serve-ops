@@ -42,9 +42,8 @@ Output tok/s by concurrency; Dynamo's % is against the faster vLLM row.
 | Dynamo, 4P + D TP=4 | 1,176 **(+0%)** | 2,115 **(+12%)** | 2,992 **(+29%)** | 3,760 **(+35%)** | 4,105 **(+21%)** | 4,107 (+5%)      |
 | Dynamo, 6P + D TP=2 | 1,006 (−14%)    | 1,867 (−1%)      | 2,525 (+9%)      | 3,214 (+15%)     | 3,739 (+10%)     | 4,410 **(+12%)** |
 
-With MTP (3 draft tokens from `google/gemma-4-31B-it-assistant`), decode needs fewer GPUs and prefill becomes the
-bottleneck at high load, so `disagg-6p.yaml` (6P + D TP=2) takes over from `disagg-kernels.yaml` (4P + D TP=4) at
-concurrency 48–64. To turn MTP on, uncomment the last line (`--speculative-config`) of each command in the YAMLs.
+With MTP (3 draft tokens from `google/gemma-4-31B-it-assistant`), decode needs fewer GPUs and prefill becomes the  
+bottleneck at high load, so (6P + D TP=2) takes over from (4P + D TP=4) at concurrency 48–64. To turn MTP on, uncomment the last line (`--speculative-config`) of each command in the YAMLs.
 
 ## Throughput within a latency target
 

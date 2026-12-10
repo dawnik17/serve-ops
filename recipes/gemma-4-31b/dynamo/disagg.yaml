@@ -1,8 +1,7 @@
-# An OpenAI-compatible frontend, four one-GPU prefill workers and one TP=4 decode worker, on FP8 weights
-# (RedHatAI/gemma-4-31B-it-FP8-dynamic); FP8 makes the one-GPU prefill workers ~25% faster. MTP speculative decoding
-# (google/gemma-4-31B-it-assistant) is commented out in each worker.
+# FP8 makes the one-GPU prefill workers ~25% faster. MTP speculative decoding
 # NIXL moves the KV cache from prefill to decode over InfiniBand; without the RDMA resource it falls back to TCP.
-# disagg-kernels.yaml adds custom_kernels: decode workers skip the photos (identical outputs, lower TTFT).
+# Image built from plugins/: the decode workers skip processing the photos again,
+# since prefill already sends the KV cache and the expanded prompt. Outputs are identical to the baseline.
 apiVersion: nvidia.com/v1beta1
 kind: DynamoGraphDeployment
 metadata:
@@ -46,7 +45,7 @@ spec:
             runAsGroup: 2572
           containers:
             - name: main
-              image: nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.6.1
+              image: ghcr.io/dawnik17/serve-ops:dynamo-1.6.1
               command:
                 - /bin/sh
                 - -c
@@ -69,6 +68,10 @@ spec:
                   value: nikkothari
                 - name: HF_HUB_OFFLINE
                   value: "1"
+                # - name: PYTHONPATH  # development: use the plugins/ code on the PVC
+                #   value: /sadata/nikkothari/serve-ops/plugins
+                # - name: GEMMA4_FAST_VISION  # 2.3x faster vision tower, same math, different rounding
+                #   value: "1"
               securityContext:
                 capabilities:
                   add: [IPC_LOCK]  # RDMA pins memory
@@ -95,7 +98,7 @@ spec:
             runAsGroup: 2572
           containers:
             - name: main
-              image: nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.6.1
+              image: ghcr.io/dawnik17/serve-ops:dynamo-1.6.1
               command:
                 - /bin/sh
                 - -c
@@ -120,6 +123,10 @@ spec:
                   value: nikkothari
                 - name: HF_HUB_OFFLINE
                   value: "1"
+                # - name: PYTHONPATH  # development: use the plugins/ code on the PVC
+                #   value: /sadata/nikkothari/serve-ops/plugins
+                # - name: GEMMA4_FAST_VISION  # 2.3x faster vision tower, same math, different rounding
+                #   value: "1"
               securityContext:
                 capabilities:
                   add: [IPC_LOCK]

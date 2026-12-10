@@ -1,6 +1,7 @@
 # Copyright 2026 NVIDIA Corporation
 # SPDX-License-Identifier: Apache-2.0
-"""Freeze image + text benchmark requests: --images product photos and a listing, --tokens input tokens in all.
+"""
+Freeze image + text benchmark requests: --images product photos and a listing, --tokens input tokens in all.
 
 python3 utils/payload/multimodal/payload.py --model <model>                           # runs/perf/payloads/multimodal-1img-2000in-completion-16out.jsonl
 python3 utils/payload/multimodal/payload.py --model <model> --images 4 --tokens 4000  # multimodal-4img-4000in-completion-16out.jsonl

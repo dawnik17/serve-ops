@@ -1,6 +1,5 @@
 """
 Compare perf/bench.sh runs side by side, one row per concurrency.
-
 python3 perf/summary.py gemma4-31b/vllm-dp8 gemma4-31b/4p-tp4
 
 steady: TTFT once the first `concurrency` requests, which all arrive at once, are excluded.

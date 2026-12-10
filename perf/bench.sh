@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# AIPerf concurrency sweep with a payload from utils/payload. Run it on a cluster node: it reaches pod and Service
-# IPs directly, while a kubectl port-forward tunnel would add latency.
 # perf/bench.sh NAME URL PAYLOAD MODEL_DIR [CONCURRENCY...]   ->  runs/NAME/c<concurrency>/, e.g. NAME=gemma4-31b/4p-tp4
 set -euo pipefail
 name=$1 url=$2 payload=$3 tokenizer=$4; shift 4

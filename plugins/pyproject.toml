@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "serve-ops-plugins"
+version = "0.1.0"
+description = "vLLM plugins with per-model optimisations, for plain vLLM and Dynamo's vLLM workers"
+requires-python = ">=3.10"
+
+# One package and one entry point per model family.
+[project.entry-points."vllm.general_plugins"]
+gemma4 = "gemma4:register"
+gemma3 = "gemma3:register"
+
+[tool.setuptools]
+packages = ["gemma4", "gemma3"]

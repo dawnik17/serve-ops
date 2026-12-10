@@ -1,4 +1,3 @@
-# An OpenAI-compatible frontend plus one aggregated Gemma worker on two GPUs (TP=2).
 # With checkpoint enabled, Dynamo snapshots a warmed-up worker and later workers restore it instead of loading
 # the model; scale them through the gemma-agg-worker scaling adapter (kubectl patch dgdsa).
 apiVersion: nvidia.com/v1beta1
@@ -39,7 +38,7 @@ spec:
       scalingAdapter: {}
       experimental:
         checkpoint:
-          # Off until the cluster admins enable snapshot
+          # Off until snapshot is enabled on the cluster
           enabled: false
           # Keep workers at 0 until the snapshot is ready, so even the first one restores
           startupPolicy: WaitForCheckpoint

@@ -1,2 +1,0 @@
-[vllm.general_plugins]
-custom_kernels = custom_kernels:register

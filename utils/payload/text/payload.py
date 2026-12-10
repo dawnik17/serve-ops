@@ -1,7 +1,8 @@
 # Copyright 2026 NVIDIA Corporation
 # SPDX-License-Identifier: Apache-2.0
-"""Freeze text-only benchmark requests: a product listing, --tokens input tokens long.
-
+"""
+Freeze text-only benchmark requests: a product listing, --tokens input tokens long.
+                                                                                         # Output Filename: text-<tokens>in-<inference>.jsonl
 python3 utils/payload/text/payload.py --model <model>                                    # runs/perf/payloads/text-2000in-completion-16out.jsonl
 python3 utils/payload/text/payload.py --model <model> --tokens 8000 --output-tokens 512  # text-8000in-completion-512out.jsonl
 python3 utils/payload/text/payload.py --model <model> --inference classify pooling       # text-2000in-classify.jsonl and -pooling.jsonl
