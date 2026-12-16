@@ -36,6 +36,7 @@ spec:
                 claimName: req-731-nikkothari-sadata-pvc
     - name: prefill
       type: prefill
+      runtimeVersionOverride: "1.6.1"  # the operator needs it for images without a semver tag
       replicas: 4
       podTemplate:
         spec:
@@ -89,6 +90,7 @@ spec:
                 claimName: req-731-nikkothari-sadata-pvc
     - name: decode
       type: decode
+      runtimeVersionOverride: "1.6.1"  # the operator needs it for images without a semver tag
       replicas: 2
       podTemplate:
         spec:
