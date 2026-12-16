@@ -46,38 +46,66 @@ With MTP (3 draft tokens from `google/gemma-4-31B-it-assistant`), decode needs f
 bottleneck at high load, so (6P + D TP=2) takes over from (4P + D TP=4) at concurrency 48–64 with BF16 and at 64 with FP8.
 To turn MTP on, uncomment the last line (`--speculative-config`) of each command in the YAMLs.
 
-## Throughput within a latency target
+## Throughput within a response-time target
 
-Highest output tok/s among the concurrencies above with time to first token p50 ≤ 1.5 s and time per token p90 ≤ 20 ms:
+Highest output tok/s among the concurrencies above with median request time (from sending a request to receiving its
+last token) within 10 s:
 
 |      | vLLM                            | Dynamo                 | Gain     |
 | ---- | ------------------------------- | ---------------------- | -------- |
-| BF16 | 1,759 (2x TP=4, concurrency 32) | 3,434 (concurrency 64) | **2.0x** |
-| FP8  | 2,400 (2x TP=4, concurrency 48) | 4,115 (concurrency 64) | **1.7x** |
+| BF16 | 1,447 (2x TP=4, concurrency 24) | 3,038 (concurrency 48) | **2.1x** |
+| FP8  | 1,926 (2x TP=4, concurrency 32) | 4,135 (concurrency 64) | **2.1x** |
 
-vLLM 2x TP=4 meets the FP8 target at concurrency 48 by 0.18 ms (time per token p90 19.82 ms); without it,
-the FP8 gain would be 2.1x.
+## Request time under load
 
-## Latency under load
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="figures/request-time-dark.svg">
+  <img alt="Median request time by concurrency. With BF16, vLLM 2x TP=4 goes from 7.8 s to 15.1 s between 8 and 64 concurrent requests, Dynamo from 7.7 s to 10.7 s. With FP8, vLLM goes from 7.1 s to 14.0 s, Dynamo from 7.1 s to 9.2 s." src="figures/request-time.svg" width="100%">
+</picture>
 
-vLLM 2x TP=4 → Dynamo:
+Both start level. By 64 concurrent requests vLLM's request time has nearly doubled, while Dynamo's has grown by about a
+third. With MTP, Dynamo also finishes requests sooner at every load (4P + D TP=4 up to 32 concurrent requests,
+6P + D TP=2 above).
 
-|                          | 32                        | 48                        | 64                        |
-| ------------------------ | ------------------------- | ------------------------- | ------------------------- |
-| **BF16**                 |                           |                           |                           |
-| Time to first token, p50 | **0.59** → 0.90 s (+52%)  | **0.79** → 0.92 s (+16%)  | **1.03** → 1.29 s (+25%)  |
-| Time per token, p90      | 17.7 → **12.6 ms** (−29%) | 21.3 → **14.5 ms** (−32%) | 24.7 → **15.0 ms** (−39%) |
-| Request time, p50        | 10.8 → **8.3 s** (−23%)   | 12.9 → **9.4 s** (−27%)   | 14.9 → **10.1 s** (−32%)  |
-| **FP8**                  |                           |                           |                           |
-| Time to first token, p50 | **0.46** → 0.77 s (+67%)  | **0.66** → 0.78 s (+20%)  | 0.95 → **0.81 s** (−15%)  |
-| Time per token, p90      | 16.2 → **12.1 ms** (−25%) | 19.8 → **13.7 ms** (−31%) | 22.7 → **14.2 ms** (−37%) |
-| Request time, p50        | 9.9 → **7.9 s** (−20%)    | 11.9 → **8.9 s** (−26%)   | 13.7 → **9.2 s** (−33%)   |
+## Smooth streaming: no mid-stream freezes
 
-Dynamo's first token comes later, except with FP8 at concurrency 64: each prompt is prefilled on one GPU (vLLM 2x TP=4
-spreads it over four), then its KV cache moves to the decode worker. Every token after it comes faster.
+vLLM prefills each new prompt on the same GPUs that are streaming other answers, and those answers stop until it's
+done. Dynamo prefills on separate GPUs. One typical request at 32 concurrent requests, BF16:
 
-This table and the target table come from 20-minute runs: under sustained load, vLLM's first-token time keeps rising
-for many minutes, so shorter runs understate it.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="figures/streams-dark.svg">
+  <img alt="One typical request at 32 concurrent requests, BF16. vLLM 2x TP=4 sends its first token at 0.5 s, freezes 12 times and finishes at 10.8 s. Dynamo sends its first token at 0.9 s, never freezes and finishes at 8.3 s." src="figures/streams.svg" width="100%">
+</picture>
+
+| 32 concurrent requests, BF16 | vLLM 2x TP=4 | Dynamo    |
+| ---------------------------- | ------------ | --------- |
+| Requests that froze          | all          | **none**  |
+| Freezes per request          | 10           | **0**     |
+| Longest gap between tokens   | 404 ms       | **25 ms** |
+
+A freeze is a gap of more than 100 ms between two tokens; the longest gap is for a typical request. At 64 concurrent
+requests, vLLM freezes about 20 times in every request, Dynamo in about 1 request in 20 (1 in 4 with FP8), once.
+
+## The trade-off: first token
+
+vLLM's first token arrives about half a second sooner (more at 64 concurrent requests with BF16, where Dynamo's prefill
+GPUs saturate): Dynamo prefills each prompt on one GPU, then moves its KV cache to the decode worker. From there on,
+Dynamo pulls ahead, as the timeline above shows.
+
+<details>
+<summary>How these numbers were measured</summary>
+
+- 419 different product listings, each with 4 photos: about 5k tokens in and exactly 600 out. Prefix caching is off on
+  both sides.
+- Both run vLLM 0.31.0 from the same Dynamo runtime image. Dynamo's decode workers don't process the photos a second
+  time; outputs are identical.
+- A fixed number of requests in flight, ramped up over 10 s and measured only while all of them are in flight. vLLM
+  spreads requests over its data-parallel ranks itself. 20-minute runs reproduce the request times within 2.5% (one
+  cell: 5%).
+- Freezes are measured at the client, in 20-minute runs.
+- `perf/readme_figures.py` rebuilds the figures and numbers from the runs.
+
+</details>
 
 ## Run (FP8)
 
@@ -92,7 +120,7 @@ python3 utils/payload/multimodal/payload.py --model $M --images 4 --tokens 5000 
 # vLLM
 kubectl apply -f recipes/gemma-4-31b/dynamo/vllm.yaml && kubectl rollout status deployment/gemma-vllm --timeout=30m
 
-# AIPerf Benchmarking
+# AIPerf Benchmarking: each concurrency runs for DURATION seconds (default 1200)
 U=http://$(kubectl get pod -l app=gemma-vllm -o jsonpath='{.items[0].status.podIP}'):8000
 perf/bench.sh gemma4-31b/vllm-dp8-fp8 $U $P $M 8 16 24 32 48 64
 kubectl delete -f recipes/gemma-4-31b/dynamo/vllm.yaml
