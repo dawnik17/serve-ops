@@ -13,17 +13,17 @@ Output tok/s by concurrency; percentages are against vLLM 8x TP=1.
 
 | Concurrency   | 8           | 16          | 24              | 32               | 48               | 64               |
 | ------------- | ----------- | ----------- | --------------- | ---------------- | ---------------- | ---------------- |
-| vLLM, 8x TP=1 | **1,176**   | **2,026**   | 2,507           | 3,212            | 4,080            | 5,342            |
-| vLLM, 2x TP=4 | 1,155 (−2%) | 1,985 (−2%) | 2,494 (0%)      | 3,132 (−2%)      | 3,906 (−4%)      | 4,490 (−16%)     |
-| Dynamo        | 1,083 (−8%) | 1,977 (−2%) | 2,675 **(+7%)** | 3,602 **(+12%)** | 5,127 **(+26%)** | 6,402 **(+20%)** |
+| vLLM, 8x TP=1 | **1,165**   | **2,045**   | 2,519           | 3,225            | 4,101            | 5,355            |
+| vLLM, 2x TP=4 | 1,151 (−1%) | 1,990 (−3%) | 2,493 (−1%)     | 3,134 (−3%)      | 3,923 (−4%)      | 4,626 (−14%)     |
+| Dynamo        | 1,096 (−6%) | 2,021 (−1%) | 2,705 **(+7%)** | 3,633 **(+13%)** | 5,129 **(+25%)** | 6,391 **(+19%)** |
 
 **BF16 + MTP**
 
 | Concurrency   | 8               | 16              | 24               | 32               | 48               | 64               |
 | ------------- | --------------- | --------------- | ---------------- | ---------------- | ---------------- | ---------------- |
-| vLLM, 8x TP=1 | 1,677           | 2,969           | 3,689            | 4,824            | 6,223            | 7,416            |
-| vLLM, 2x TP=4 | **1,744** (+4%) | 2,819 (−5%)     | 3,685 (0%)       | 4,326 (−10%)     | 5,313 (−15%)     | 5,869 (−21%)     |
-| Dynamo        | 1,627 (−3%)     | 2,986 **(+1%)** | 4,232 **(+15%)** | 5,514 **(+14%)** | 7,944 **(+28%)** | 9,747 **(+31%)** |
+| vLLM, 8x TP=1 | 1,673           | 3,020           | 3,717            | 4,865            | 6,275            | 7,431            |
+| vLLM, 2x TP=4 | **1,752** (+5%) | 2,856 (−5%)     | 3,710 (0%)       | 4,359 (−10%)     | 5,312 (−15%)     | 5,916 (−20%)     |
+| Dynamo        | 1,649 (−1%)     | 3,053 **(+1%)** | 4,297 **(+16%)** | 5,543 **(+14%)** | 7,958 **(+27%)** | 9,668 **(+30%)** |
 
 MTP: 3 draft tokens from `google/gemma-4-26B-A4B-it-assistant`. To turn it on, uncomment the last line
 (`--speculative-config`) of each command in the YAMLs.
@@ -35,36 +35,45 @@ last token) within 6.5 s:
 
 |      | vLLM                            | Dynamo                 | Gain     |
 | ---- | ------------------------------- | ---------------------- | -------- |
-| BF16 | 3,212 (8x TP=1, concurrency 32) | 6,402 (concurrency 64) | **2.0x** |
+| BF16 | 3,225 (8x TP=1, concurrency 32) | 6,391 (concurrency 64) | **2.0x** |
 
 ## Request time under load
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/request-time-dark.svg">
-  <img alt="Median request time by concurrency. With BF16, vLLM 8x TP=1 goes from 4.1 s to 7.2 s between 8 and 64 concurrent requests, Dynamo from 4.4 s to 6.0 s. With BF16 + MTP, vLLM goes from 2.9 s to 5.2 s, Dynamo from 2.9 s to 3.9 s." src="figures/request-time.svg" width="100%">
+  <img alt="Median request time by concurrency. With BF16, vLLM 8x TP=1 goes from 4.1 s to 7.2 s between 8 and 64 concurrent requests, Dynamo from 4.4 s to 6.0 s. With BF16 + MTP, vLLM goes from 2.9 s to 5.1 s, Dynamo from 2.9 s to 3.9 s." src="figures/request-time.svg" width="100%">
 </picture>
 
 vLLM is slightly quicker at light load. From 24 concurrent requests on, Dynamo's requests finish sooner, and by 64 its
-request time has grown less than half as much as vLLM's.
+request time has grown about half as much as vLLM's.
 
-## Smooth streaming: no mid-stream freezes
+## Smooth streaming: far fewer mid-stream freezes
 
 vLLM prefills each new prompt on the same GPUs that are streaming other answers, and those answers stop until it's
-done. Dynamo prefills on separate GPUs. One typical request at 32 concurrent requests, BF16:
+done. Dynamo prefills on separate GPUs. One typical request at 64 concurrent requests, BF16:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/streams-dark.svg">
-  <img alt="One typical request at 32 concurrent requests, BF16. vLLM 8x TP=1 sends its first token at 0.3 s, freezes 3 times and finishes at 5.9 s. Dynamo sends its first token at 0.4 s, never freezes and finishes at 5.3 s." src="figures/streams.svg" width="100%">
+  <img alt="One typical request at 64 concurrent requests, BF16. vLLM 8x TP=1 sends its first token at 0.3 s, freezes 7 times and finishes at 7.2 s. Dynamo sends its first token at 0.4 s, never freezes and finishes at 6.0 s." src="figures/streams.svg" width="100%">
 </picture>
 
-| 32 concurrent requests, BF16 | vLLM 8x TP=1 | Dynamo    |
-| ---------------------------- | ------------ | --------- |
-| Requests that froze          | all          | **none**  |
-| Freezes per request          | 3            | **0**     |
-| Longest gap between tokens   | 150 ms       | **17 ms** |
+The vLLM answer above freezes 7 times, about once a second, and finishes 1.2 s after Dynamo's.
 
-A freeze is a gap of more than 100 ms between two tokens; the longest gap is for a typical request. At 64 concurrent
-requests, vLLM freezes 7 times in every request, Dynamo in about 1 request in 200, once.
+| 64 concurrent requests, BF16     | vLLM 8x TP=1 | Dynamo       |
+| -------------------------------- | ------------ | ------------ |
+| Freezes in a typical answer      | 7            | **0**        |
+| Time frozen in a typical answer  | 1.0 s        | **0 s**      |
+| Answers that froze at least once | 100%         | **0.5%**     |
+
+What the rows mean:
+
+- **Freezes in a typical answer**: how many times the answer stopped streaming for more than 100 ms. Tokens normally
+  arrive about every 9 ms, so a freeze is a visible stall.
+- **Time frozen in a typical answer**: those stalls added up.
+- **Answers that froze at least once**: the share of all answers in the 20-minute run (about 10,500 for vLLM, 12,500
+  for Dynamo) with at least one stall.
+
+A typical answer is the median one.
 
 ## The trade-off: first token
 
@@ -78,9 +87,9 @@ decode worker. From there on, Dynamo pulls ahead, as the timeline above shows.
   both sides.
 - Both run vLLM 0.31.0 from the same Dynamo runtime image. Dynamo's decode workers don't process the photos a second
   time; outputs are identical.
-- A fixed number of requests in flight, ramped up over 10 s and measured only while all of them are in flight. vLLM runs
-  as separate pods and gets requests round-robin. 20-minute runs reproduce the request times within 1%.
-- Freezes are measured at the client, in 20-minute runs.
+- Every number comes from 20-minute runs: a fixed number of requests in flight, ramped up over 10 s and measured in
+  steady state, while all of them are in flight. vLLM runs as separate pods and gets requests round-robin.
+- Freezes are measured at the client.
 - `perf/readme_figures.py` rebuilds the figures and numbers from the runs.
 
 </details>

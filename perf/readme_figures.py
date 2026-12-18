@@ -20,6 +20,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
+from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 from scipy.interpolate import PchipInterpolator
 
@@ -34,22 +35,33 @@ LAYOUTS = {"vllm-8tp1": "8x TP=1", "vllm-2tp4": "2x TP=4", "vllm-dp8": "8x TP=1"
            "vllm-dp8-fp8": "8x TP=1", "vllm-tp4dp2-fp8": "2x TP=4"}
 MODELS = {
     "26b": dict(
-        out=ROOT / "recipes/gemma-4-26b/figures", sweep="gemma4-26b/dec15", long="gemma4-26b/dec16-long",
+        out=ROOT / "recipes/gemma-4-26b/figures", sweep="gemma4-26b/dec16-long", long="gemma4-26b/dec16-long",
         vllm="vLLM 8x TP=1",
+        tables=[("BF16", [("vLLM, 8x TP=1", "vllm-8tp1"), ("vLLM, 2x TP=4", "vllm-2tp4"), ("Dynamo", "4p-2tp2-skip")]),
+                ("BF16 + MTP", [("vLLM, 8x TP=1", "vllm-8tp1-mtp"), ("vLLM, 2x TP=4", "vllm-2tp4-mtp"),
+                                ("Dynamo", "4p-2tp2-mtp-skip")])],
         chart=[("BF16", "vllm-8tp1", "4p-2tp2-skip"), ("BF16 + MTP", "vllm-8tp1-mtp", "4p-2tp2-mtp-skip")],
         targets=[("BF16", ["vllm-8tp1", "vllm-2tp4"], "4p-2tp2-skip", 6.5)],
         stream=("vllm-8tp1", "4p-2tp2-skip"),
     ),
     "31b": dict(
-        out=ROOT / "recipes/gemma-4-31b/figures", sweep="gemma4-31b/dec15", long="gemma4-31b/dec16-long",
+        out=ROOT / "recipes/gemma-4-31b/figures", sweep="gemma4-31b/dec16-long", long="gemma4-31b/dec16-long",
         vllm="vLLM 2x TP=4",
+        tables=[("BF16", [("vLLM, 8x TP=1", "vllm-dp8"), ("vLLM, 2x TP=4", "vllm-tp4dp2"), ("Dynamo", "4p-tp4-skip")]),
+                ("FP8", [("vLLM, 8x TP=1", "vllm-dp8-fp8"), ("vLLM, 2x TP=4", "vllm-tp4dp2-fp8"),
+                         ("Dynamo", "4p-tp4-fp8-skip")]),
+                ("BF16 + MTP", [("vLLM, 8x TP=1", "vllm-dp8-mtp"), ("vLLM, 2x TP=4", "vllm-tp4dp2-mtp"),
+                                ("Dynamo, 4P + D TP=4", "4p-tp4-mtp-skip"), ("Dynamo, 6P + D TP=2", "6p-tp2-mtp-skip")]),
+                ("FP8 + MTP", [("vLLM, 8x TP=1", "vllm-dp8-mtp-fp8"), ("vLLM, 2x TP=4", "vllm-tp4dp2-mtp-fp8"),
+                               ("Dynamo, 4P + D TP=4", "4p-tp4-mtp-fp8-skip"),
+                               ("Dynamo, 6P + D TP=2", "6p-tp2-mtp-fp8-skip")])],
         chart=[("BF16", "vllm-tp4dp2", "4p-tp4-skip"), ("FP8", "vllm-tp4dp2-fp8", "4p-tp4-fp8-skip")],
         targets=[("BF16", ["vllm-tp4dp2", "vllm-dp8"], "4p-tp4-skip", 10),
                  ("FP8", ["vllm-tp4dp2-fp8", "vllm-dp8-fp8"], "4p-tp4-fp8-skip", 10)],
         stream=("vllm-tp4dp2", "4p-tp4-skip"),
     ),
 }
-STREAM_CONC = (32, 64)
+STREAM_CONC = (64, 32)
 
 THEMES = {
     "light": dict(fg="#24292F", muted="#6E7781", grid="#EAEEF2", axis="#D0D7DE", halo="#FFFFFF", alert="#E5534B",
@@ -108,6 +120,7 @@ def load(model):
     cache = json.load(open(CACHE)) if CACHE.exists() else {}
     runs = {run for _, v, d in model["chart"] for run in (v, d)}
     runs |= {run for _, vs, d, _ in model["targets"] for run in [*vs, d]}
+    runs |= {run for _, rows in model["tables"] for _, run in rows}
     cells = [f"{model['sweep']}/{run}/c{c}" for run in sorted(runs) for c in CONC]
     cells += [f"{model['long']}/{run}/c{c}" for run in model["stream"] for c in STREAM_CONC]
     stats = {}
@@ -124,6 +137,33 @@ def load(model):
 
 
 # ---------- numbers for the README ----------
+
+def throughput_tables(model, stats):
+    """Output tok/s tables; percentages against the first row. Bold: the column's best, on its percentage if Dynamo."""
+    signed = lambda x: "0%" if round(x * 100) == 0 else f"{x:+.0%}".replace("-", "−")
+    for precision, rows in model["tables"]:
+        tok = {label: [stats[f"{model['sweep']}/{run}/c{c}"]["tok"] for c in CONC] for label, run in rows}
+        base = tok[rows[0][0]]
+        cells = []
+        for k, (label, _) in enumerate(rows):
+            out = []
+            for i, v in enumerate(tok[label]):
+                best = v == max(tok[lab][i] for lab, _ in rows)
+                num, rel = f"{v:,.0f}", signed(v / base[i] - 1)
+                if k == 0:
+                    out.append(f"**{num}**" if best else num)
+                elif label.startswith("Dynamo"):
+                    out.append(f"{num} **({rel})**" if best else f"{num} ({rel})")
+                else:
+                    out.append(f"**{num}** ({rel})" if best else f"{num} ({rel})")
+            cells.append([label] + out)
+        head = ["Concurrency"] + [str(c) for c in CONC]
+        widths = [max(len(r[j]) for r in [head] + cells) for j in range(len(head))]
+        line = lambda r: "| " + " | ".join(x.ljust(w) for x, w in zip(r, widths)) + " |"
+        print(f"\n**{precision}**\n\n" + line(head) + "\n| " + " | ".join("-" * w for w in widths) + " |")
+        for r in cells:
+            print(line(r))
+
 
 def report(model, stats):
     sweep = lambda run, c: stats[f"{model['sweep']}/{run}/c{c}"]
@@ -208,8 +248,14 @@ def streams_figure(model, stats, th, c=STREAM_CONC[0]):
     rows = [(model["vllm"], stats[f"{model['long']}/{vrun}/c{c}"]["typical"], th["vllm"], th["vllm_text"]),
             ("Dynamo", stats[f"{model['long']}/{drun}/c{c}"]["typical"], th["dynamo"], th["dynamo_text"])]
     end = max(t["latency"] for _, t, _, _ in rows)
-    fig = plt.figure(figsize=(11.6, 2.5))
-    ax = fig.add_axes([0.13, 0.25, 0.80, 0.66])
+    fig = plt.figure(figsize=(11.6, 3.0))
+    ax = fig.add_axes([0.13, 0.21, 0.80, 0.60])
+    legend = [(Line2D([], [], color=th["vllm"], lw=9, solid_capstyle="butt"), "vLLM: answer streaming"),
+              (Line2D([], [], color=th["dynamo"], lw=9, solid_capstyle="butt"), "Dynamo: answer streaming"),
+              (Line2D([], [], color=th["alert"], lw=2), f"frozen: no new token for over {FREEZE_MS} ms"),
+              (Line2D([], [], color=th["axis"], lw=1.4, ls=(0, (1, 2.5))), "waiting for the first token")]
+    fig.legend(*zip(*legend), loc="upper left", bbox_to_anchor=(0.005, 0.99), ncol=4, frameon=False, fontsize=10.5,
+               labelcolor=th["fg"], handlelength=2.2, columnspacing=1.6)
     for k, (label, t, color, text) in enumerate(rows):
         y = 1 - k
         times = [t["ttft"]]
@@ -264,6 +310,7 @@ def main():
         model = MODELS[name]
         stats = load(model)
         print(f"\n######## {name}")
+        throughput_tables(model, stats)
         report(model, stats)
         for theme, th in THEMES.items():
             save(request_time_figure(model, stats, th), model["out"], "request-time", theme, preview)
